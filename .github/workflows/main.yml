@@ -55,18 +55,20 @@ jobs:
         run: |
           tar -cJf ${{ matrix.artifact_name }}.tar.xz -C dist Melodfy
 
-      - name: Archive Windows package
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          7z a -tzip -mx=9 ${{ matrix.artifact_name }}.zip ./dist/Melodfy
-
       - name: Archive macOS package
         if: matrix.os == 'macos-latest'
         run: |
           ditto -c -k --sequesterRsrc --keepParent dist/Melodfy ${{ matrix.artifact_name }}.zip
 
-      - name: Upload build artifact
+      - name: Upload Windows build artifact (single zip)
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/Melodfy
+
+      - name: Upload Linux / macOS build artifact
+        if: matrix.os != 'windows-latest'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
@@ -79,9 +81,20 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: Download all OS release archives
+      - name: Download Windows build
         uses: actions/download-artifact@v4
         with:
+          name: Melodfy-Windows-x64
+          path: release-win/Melodfy
+
+      - name: Package Windows release zip
+        run: |
+          cd release-win && 7z a -tzip -mx=9 ../Melodfy-Windows-x64.zip Melodfy
+
+      - name: Download Linux and macOS archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Melodfy-*
           path: release-assets
           merge-multiple: true
 
@@ -90,6 +103,6 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            release-assets/Melodfy-Windows-x64.zip
+            Melodfy-Windows-x64.zip
             release-assets/Melodfy-Linux-x64.tar.xz
             release-assets/Melodfy-macOS-arm64.zip
