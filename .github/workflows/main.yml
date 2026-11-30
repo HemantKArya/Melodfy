@@ -1,69 +1,75 @@
-
-name: "Build & Release"
+name: Build Cross-Platform Melodfy Releases
 
 on:
-    push: 
-        branches: main
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
-    builds:
-        name: Build & Release
-        runs-on: windows-latest
-        steps:
-        - name: Checkout Repository
-          uses: actions/checkout@v3
-      
-        # Setup Python
-        - name: Setup Python
-          uses: actions/setup-python@v4
-          with:
-            python-version: '3.11' # Version range or exact version of a Python version to use, using SemVer's version range syntax
-            architecture: 'x64' # optional x64 or x86. Defaults to x64 if not specified
-            cache: 'pip'
-        - run: |
-            python -m pip install --upgrade pip
-            pip install -r requirements.txt
-            pip install Pillow
-            pip install pyinstaller
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: Melodfy-Windows-x64
+          - os: ubuntu-latest
+            artifact_name: Melodfy-Linux-x64
+          - os: macos-latest
+            artifact_name: Melodfy-macOS-arm64
 
-        # Build python script into a stand-alone exe
-        - name: Pyinstaller Build
-          run: |
-            pyinstaller Melodfy.spec
-        - name: Download 7zip
-          run: |
-            Invoke-WebRequest https://www.7-zip.org/a/7zr.exe -OutFile 7zr.exe
-        
+    runs-on: ${{ matrix.os }}
 
-        - name: Download ffmpeg-windows
-          run: |
-            Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.7z -OutFile ffmpeg-release-essentials.7z
-            ./7zr.exe x ffmpeg-release-essentials.7z
-            $ffmpegFolder = Get-ChildItem -Directory -Name | Where-Object { $_ -like "ffmpeg-*-essentials_build" }
-            Move-Item "$ffmpegFolder/bin/ffmpeg.exe" "dist/Melodfy/_internal/"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-        - name: move model.onnx
-          run: |
-            Invoke-WebRequest https://huggingface.co/krystv/piano_inference_onnx/resolve/main/model.onnx -OutFile model.onnx
-            rm dist/Melodfy/_internal/models/model.onnx
-            mv model.onnx dist/Melodfy/_internal/models/
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-        - name: Zip build
-          run: |
-            Compress-Archive -Path .\dist\Melodfy\ -DestinationPath .\dist\Melodfy_${{ runner.os }}_Build_${{ github.run_number }}.zip
-            
-        # Uploads artifact
-        - name: Upload Artifacts
-          uses: actions/upload-artifact@v4
-          with:
-            name: Melodfy_${{ runner.os }}_Build_v${{ github.run_number }}
-            path: |
-              dist/Melodfy_${{ runner.os }}_Build_${{ github.run_number }}.zip
+      - name: Install dependencies and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
 
-        - name: Create Release
-          uses: ncipollo/release-action@v1
-          with:
-            artifacts: "dist/Melodfy_${{ runner.os }}_Build_${{ github.run_number }}.zip"
-            tag: v1.0.0+${{github.run_number}}
-            token: ${{secrets.SECRET_KEY}}
-            
+      - name: Download Melodfy v2 ONNX models from Hugging Face
+        env:
+          MELODFY_HF_REPO: ${{ vars.MELODFY_HF_REPO || 'hmntkmr/melodfy' }}
+        run: |
+          python download_models.py
+
+      - name: Build standalone package with PyInstaller
+        run: |
+          pyinstaller --noconfirm Melodfy.spec
+
+      - name: Archive Linux package
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          tar -czvf ${{ matrix.artifact_name }}.tar.gz -C dist Melodfy
+
+      - name: Archive Windows / macOS package
+        if: matrix.os != 'ubuntu-latest'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/Melodfy -DestinationPath ${{ matrix.artifact_name }}.zip
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: |
+            ${{ matrix.artifact_name }}.zip
+            ${{ matrix.artifact_name }}.tar.gz
+
+      - name: Publish to GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ matrix.artifact_name }}.zip
+            ${{ matrix.artifact_name }}.tar.gz
