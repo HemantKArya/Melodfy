@@ -1,0 +1,14 @@
+Melodfy✨
+Copyright (C) 2024-2026 Hemant Kumar (@iamhemantin)
+Website: https://melodfy.bloomeex.org/
+Repository: https://github.com/HemantKArya/Melodfy
+Models: https://huggingface.co/hmntkmr/melodfy
+
+This program and its trained ONNX weights (melodfy_v2) are licensed under the
+GNU General Public License v3.0 (GPL-3.0).
+
+- You are free to use Melodfy for personal or commercial audio-to-MIDI work.
+- Any modified, forked, or redistributed version of the application or model
+  MUST retain this attribution notice, clearly state any modifications made,
+  and remain open-source under GPL-3.0 (closed-source proprietary forks are
+  not permitted).

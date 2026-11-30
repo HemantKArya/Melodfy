@@ -14,7 +14,7 @@ dependencies = [
 authors = [{ name = "Hemant Kumar", email = "iamhemantindia@protonmail.com" }]
 description = "Melodfy✨: AI-Powered Piano Audio to MIDI Converter 🎶"
 readme = "README.md"
-license = { text = "MIT License" }
+license = { text = "GPL-3.0-or-later" }
 keywords = ["piano", "audio", "midi", "converter", "ai", "music", "melodfy", "audio-to-midi", "pyside6", "onnx"]
 
 [tool.setuptools]

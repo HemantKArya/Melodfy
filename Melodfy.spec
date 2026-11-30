@@ -4,9 +4,12 @@ import sys
 
 is_mac = sys.platform == 'darwin'
 is_win = sys.platform == 'win32'
+is_linux = sys.platform.startswith('linux')
 app_icon = './assets/melodfy_logo_rounded.ico' if is_win else './assets/melodfy_logo_rounded.png'
 
 datas = [
+    ('./LICENSE', '.'),
+    ('./NOTICE', '.'),
     ('./assets/melodfy_logo_rounded.png', './assets'),
     ('./assets/melodfy_logo_rounded.ico', './assets'),
 ]
@@ -124,7 +127,7 @@ exe = EXE(
     name='Melodfy',
     debug=False,
     bootloader_ignore_signals=False,
-    strip=not is_win,
+    strip=is_linux,
     upx=not is_mac,
     console=False,
     disable_windowed_traceback=False,
@@ -138,8 +141,21 @@ coll = COLLECT(
     exe,
     a.binaries,
     a.datas,
-    strip=not is_win,
+    strip=is_linux,
     upx=not is_mac,
     upx_exclude=[],
     name='Melodfy',
 )
+
+if is_mac:
+    app = BUNDLE(
+        coll,
+        name='Melodfy.app',
+        icon=app_icon,
+        bundle_identifier='org.bloomeex.melodfy',
+        info_plist={
+            'CFBundleDisplayName': 'Melodfy',
+            'CFBundleShortVersionString': '2.0.3',
+            'NSHighResolutionCapable': True,
+        },
+    )

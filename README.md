@@ -12,7 +12,7 @@
 [![Build Status](https://img.shields.io/github/actions/workflow/status/HemantKArya/Melodfy/main.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=Build)](https://github.com/HemantKArya/Melodfy/actions/workflows/main.yml)
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-hmntkmr%2Fmelodfy-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black)](https://huggingface.co/hmntkmr/melodfy)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-0ea5e9?style=for-the-badge)](./LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-0ea5e9?style=for-the-badge)](./LICENSE)
 
 </div>
 
@@ -42,13 +42,19 @@
 
 Model weights are hosted on **[hmntkmr/melodfy](https://huggingface.co/hmntkmr/melodfy)** and are not stored in Git or Git LFS.
 
-## Download Standalone Releases
+## Download Installers & Portable Builds
 
-Prebuilt standalone packages (with the 25 MB INT8 engine bundled for offline use) are published on [**GitHub Releases**](https://github.com/HemantKArya/Melodfy/releases/latest) and on [melodfy.bloomeex.org](https://melodfy.bloomeex.org/):
+Native installers and portable standalone packages (with the 25 MB INT8 engine bundled for offline use) are published on [**GitHub Releases**](https://github.com/HemantKArya/Melodfy/releases/latest) and on [melodfy.bloomeex.org](https://melodfy.bloomeex.org/):
 
-[![Windows x64](https://img.shields.io/badge/Windows%20x64-.zip-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/HemantKArya/Melodfy/releases/latest)
-[![Linux x64](https://img.shields.io/badge/Linux%20x64-.tar.xz-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/HemantKArya/Melodfy/releases/latest)
-[![macOS arm64](https://img.shields.io/badge/macOS%20arm64-.zip-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/HemantKArya/Melodfy/releases/latest)
+| Platform | Installer | Portable |
+| :--- | :--- | :--- |
+| **Windows (x64)** | `Melodfy-Windows-x64-Setup.exe` | `Melodfy-Windows-x64.zip` |
+| **Linux (x64)** | `Melodfy-Linux-x64.deb` (Ubuntu / Debian) | `Melodfy-Linux-x64.tar.xz` (Any distro) |
+| **macOS (Apple Silicon)** | `Melodfy-macOS-arm64.dmg` | `Melodfy-macOS-arm64.zip` |
+
+[![Windows](https://img.shields.io/badge/Windows-Installer%20%2F%20Portable-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/HemantKArya/Melodfy/releases/latest)
+[![Linux](https://img.shields.io/badge/Linux-.deb%20%2F%20.tar.xz-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/HemantKArya/Melodfy/releases/latest)
+[![macOS](https://img.shields.io/badge/macOS-.dmg%20%2F%20.zip-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/HemantKArya/Melodfy/releases/latest)
 
 ## Running from Source
 
@@ -83,7 +89,8 @@ Prebuilt standalone packages (with the 25 MB INT8 engine bundled for offline use
 ## Contributing & License
 
 - Bug reports, feature requests, and pull requests are welcome via [GitHub Issues](https://github.com/HemantKArya/Melodfy/issues).
-- Licensed under the [MIT License](./LICENSE).
+- Licensed under the [GNU General Public License v3.0 (GPL-3.0)](./LICENSE) with mandatory attribution in [NOTICE](./NOTICE).
+- You may use Melodfy freely for personal or commercial music/MIDI production, while any modified, forked, or redistributed version of the app or model must preserve credit to Hemant Kumar (`@iamhemantin`), document changes, and remain open-source under GPL-3.0 (no closed-source proprietary forks).
 
 ## Credits & Contact
 

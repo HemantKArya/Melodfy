@@ -35,6 +35,16 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=2.0.3" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install dependencies and PyInstaller
         run: |
           python -m pip install --upgrade pip
@@ -50,48 +60,84 @@ jobs:
         run: |
           pyinstaller --noconfirm Melodfy.spec
 
-      - name: Archive Linux package
+      - name: Build Linux portable (.tar.xz) and installer (.deb)
         if: matrix.os == 'ubuntu-latest'
         run: |
-          tar -cJf ${{ matrix.artifact_name }}.tar.xz -C dist Melodfy
+          tar -cJf Melodfy-Linux-x64.tar.xz -C dist Melodfy
+          bash packaging/linux/build_deb.sh "${{ steps.ver.outputs.version }}"
 
-      - name: Archive macOS package
+      - name: Build Windows installer (Inno Setup)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            $inno = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $inno) {
+              $env:PATH = "C:\Program Files (x86)\Inno Setup 6;$env:PATH"
+            } else {
+              choco install innosetup -y --no-progress
+              $env:PATH = "C:\Program Files (x86)\Inno Setup 6;$env:PATH"
+            }
+          }
+          iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" packaging\windows\melodfy.iss
+
+      - name: Build macOS portable (.zip) and installer (.dmg)
         if: matrix.os == 'macos-latest'
         run: |
-          ditto -c -k --sequesterRsrc --keepParent dist/Melodfy ${{ matrix.artifact_name }}.zip
+          ditto -c -k --sequesterRsrc --keepParent dist/Melodfy.app Melodfy-macOS-arm64.zip
+          mkdir -p dmg_stage
+          cp -R dist/Melodfy.app dmg_stage/
+          ln -s /Applications dmg_stage/Applications
+          hdiutil create -volname "Melodfy" -srcfolder dmg_stage -ov -format UDZO Melodfy-macOS-arm64.dmg
 
-      - name: Upload Windows build artifact (single zip)
+      - name: Upload Windows portable build artifact
         if: matrix.os == 'windows-latest'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}
+          name: Melodfy-Windows-x64
           path: dist/Melodfy
 
-      - name: Upload Linux / macOS build artifact
-        if: matrix.os != 'windows-latest'
+      - name: Upload Windows installer artifact
+        if: matrix.os == 'windows-latest'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}
+          name: Melodfy-Windows-x64-Setup
+          path: Melodfy-Windows-x64-Setup.exe
+
+      - name: Upload Linux artifacts
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Melodfy-Linux-x64
           path: |
-            ${{ matrix.artifact_name }}.zip
-            ${{ matrix.artifact_name }}.tar.xz
+            Melodfy-Linux-x64.tar.xz
+            Melodfy-Linux-x64.deb
+
+      - name: Upload macOS artifacts
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Melodfy-macOS-arm64
+          path: |
+            Melodfy-macOS-arm64.zip
+            Melodfy-macOS-arm64.dmg
 
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: Download Windows build
+      - name: Download Windows portable build
         uses: actions/download-artifact@v4
         with:
           name: Melodfy-Windows-x64
           path: release-win/Melodfy
 
-      - name: Package Windows release zip
+      - name: Package Windows portable zip
         run: |
           cd release-win && 7z a -tzip -mx=9 ../Melodfy-Windows-x64.zip Melodfy
 
-      - name: Download Linux and macOS archives
+      - name: Download Windows installer and Linux/macOS packages
         uses: actions/download-artifact@v4
         with:
           pattern: Melodfy-*
@@ -104,5 +150,8 @@ jobs:
           generate_release_notes: true
           files: |
             Melodfy-Windows-x64.zip
+            release-assets/Melodfy-Windows-x64-Setup.exe
+            release-assets/Melodfy-Linux-x64.deb
             release-assets/Melodfy-Linux-x64.tar.xz
+            release-assets/Melodfy-macOS-arm64.dmg
             release-assets/Melodfy-macOS-arm64.zip
