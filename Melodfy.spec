@@ -14,7 +14,11 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
+<<<<<<< HEAD
     excludes=['torch', 'torchaudio', 'torchvision', 'matplotlib'],
+=======
+    excludes=['torch', 'torchaudio', 'torchvision', 'matplotlib', 'tkinter'],
+>>>>>>> ca7832a13b881f9897ac6b84d8fdcd59c3ddbdae
     noarchive=False,
 )
 pyz = PYZ(a.pure)
