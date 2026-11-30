@@ -1,75 +1,95 @@
-![Melodfy banner](./assets/melodfy_banner.png)
+<div align="center">
 
-## Melodfy✨: AI-Powered Piano Audio to MIDI Converter 🎶
-![Melodfy ex b1](./assets/main4.png)
-Melodfy✨ is a cross-platform Python desktop application powered by the custom **`melodfy_v2`** (`PhaseConformerRoPE` + `OffsetRefinementHead` + `HCQTPhaseFrontend`) ONNX engine to convert piano audio recordings into expressive, editable MIDI files.
+![Melodfy Banner](./assets/melodfy_banner.png)
 
-**Features:**
+# Melodfy✨
 
-* **Custom `melodfy_v2` Engine (Zero PyTorch Runtime):** Runs natively via ONNX Runtime with your choice of **25 MB INT8** (`melodfy_v2_int8.onnx`) or **61 MB FP32** (`melodfy_v2_fp32.onnx`) models hosted on [Hugging Face (`hmntkmr/melodfy`)](https://huggingface.co/hmntkmr/melodfy).
-* **Parallel Batch & Cross-Platform GPU/CPU:** Drag & drop `.wav`, `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aac`, or `.opus` files/folders and transcribe in parallel across available GPU (`CUDA`, `DirectML`, `CoreML`, `ROCm`, `WebGPU`) or multi-core CPU backends.
-* **Expressive MIDI & Pedal Control:** Acoustic presets, live Onset/Sustain sensitivity sliders, 50% overlap-add chunking, and optional `CC64` sustain pedal export.
-* **Free and Open-Source:** Melodfy is released under the MIT License for personal and commercial use.
+**Free AI Piano-to-MIDI Converter — On-Device & Cross-Platform**
 
+[melodfy.bloomeex.org](https://melodfy.bloomeex.org/)
 
-![Daw](./assets/main3.png)
+[![Release](https://img.shields.io/github/v/release/HemantKArya/Melodfy?style=for-the-badge&color=10b981&label=Release)](https://github.com/HemantKArya/Melodfy/releases/latest)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/HemantKArya/Melodfy/main.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=Build)](https://github.com/HemantKArya/Melodfy/actions/workflows/main.yml)
+[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-hmntkmr%2Fmelodfy-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black)](https://huggingface.co/hmntkmr/melodfy)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0ea5e9?style=for-the-badge)](./LICENSE)
 
-### **Download Prebuilt Binaries** ![Build-state](https://github.com/HemantKArya/Melodfy/actions/workflows/main.yml/badge.svg)
-[![for Windows](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/HemantKArya/Melodfy/releases/latest)
-[![for Linux](https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=Linux&logoColor=black)](https://github.com/HemantKArya/Melodfy/releases/latest)
-[![for macOS](https://img.shields.io/badge/macOS-000000?style=for-the-badge&logo=macOS&logoColor=white)](https://github.com/HemantKArya/Melodfy/releases/latest)
-[![image](https://img.shields.io/badge/SourceForge-FF6600.svg?style=for-the-badge&logo=SourceForge&logoColor=white)](https://sourceforge.net/projects/melodfy/)
-### **Getting Started:**
+</div>
 
-1. **Clone the repository:**
+---
 
-```bash
-git clone https://github.com/HemantKArya/Melodfy.git
-cd Melodfy
-```
+**Melodfy✨** is a lightweight, cross-platform desktop application powered by the custom **`melodfy_v2`** ONNX engine (`HCQTPhaseFrontend` + `PhaseConformerRoPE` + `OffsetRefinementHead`). It transcribes solo and real-world piano recordings into expressive, DAW-ready MIDI files completely on-device — with **zero PyTorch** and **no external FFmpeg** required.
 
-2. **Install dependencies:**
+![Melodfy App Preview](./assets/main4.png)
 
-```bash
-pip install -r requirements.txt
-```
+## Features
 
-3. **Download models (or let Melodfy auto-download on first export):**
+- **Custom `melodfy_v2` ONNX Engine:** Runs natively on ONNX Runtime (`CUDA`, `DirectML`, `CoreML`, `ROCm`, `WebGPU`, or multi-core `CPU`) with 50% overlap-add chunk blending and hysteresis note decoding.
+- **Self-Contained Audio Pipeline:** Decodes `.wav`, `.mp3`, `.flac`, `.ogg`, `.opus`, `.m4a`, `.aac`, and `.aiff` out of the box via `libsndfile` and `pedalboard` with pure-NumPy polyphase resampling.
+- **Parallel Batch Queue:** Drag and drop files or entire folders and transcribe multiple tracks concurrently with live progress and responsive cancellation.
+- **Expressive MIDI & Pedal Control:** Choose between acoustic presets (*Studio / Clean Grand*, *Phone Mic / Noisy Room*, *Virtuoso / Fast Passages*), fine-tune Onset & Sustain thresholds, and toggle `CC64` sustain pedal export.
+- **On-Demand Model Profiles:** Ships with the compact **25 MB INT8** model (`melodfy_v2_int8.onnx`) and lets you switch to the **61 MB FP32** model (`melodfy_v2_fp32.onnx`) with automatic download from [Hugging Face](https://huggingface.co/hmntkmr/melodfy).
 
-```bash
-python download_models.py        # Downloads frontend (117 KB) + INT8 model (25 MB)
-python download_models.py --all  # Also downloads FP32 full-precision model (61 MB)
-```
+![Melodfy MIDI in DAW](./assets/main3.png)
 
-4. **Run or Package:**
+## Model Variants
 
-```bash
-python main.py                   # Launch Melodfy
-pyinstaller Melodfy.spec         # Bundle standalone executable with models/
-```
+| Model File | Precision | Size | Purpose |
+| :--- | :---: | :---: | :--- |
+| `melodfy_v2_frontend.onnx` | FP32 | 117 KB | Shared 5-harmonic HCQT + phase frontend |
+| `melodfy_v2_int8.onnx` | INT8 | 25 MB | **Default** — fast CPU/GPU inference, bundled in releases |
+| `melodfy_v2_fp32.onnx` | FP32 | 61 MB | Full-precision weights (auto-downloaded when selected) |
 
-For full architecture & benchmark details, see [docs/ARCHITECTURE_AND_RESEARCH_REPORT.md](docs/ARCHITECTURE_AND_RESEARCH_REPORT.md) and [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+Model weights are hosted on **[hmntkmr/melodfy](https://huggingface.co/hmntkmr/melodfy)** and are not stored in Git or Git LFS.
 
-**License:**
+## Download Standalone Releases
 
-This project is licensed under the MIT License: [https://opensource.org/licenses/MIT](https://opensource.org/licenses/MIT).
+Prebuilt standalone packages (with the 25 MB INT8 engine bundled for offline use) are published on [**GitHub Releases**](https://github.com/HemantKArya/Melodfy/releases/latest) and on [melodfy.bloomeex.org](https://melodfy.bloomeex.org/):
 
-**Contributing:** (Coming Soon)
+[![Windows x64](https://img.shields.io/badge/Windows%20x64-.zip-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/HemantKArya/Melodfy/releases/latest)
+[![Linux x64](https://img.shields.io/badge/Linux%20x64-.tar.xz-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/HemantKArya/Melodfy/releases/latest)
+[![macOS arm64](https://img.shields.io/badge/macOS%20arm64-.zip-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/HemantKArya/Melodfy/releases/latest)
 
-We welcome contributions from the community! Please refer to the CONTRIBUTING.md: CONTRIBUTING.md file for guidelines on how to contribute to the project.
+## Running from Source
 
-**Credits:**
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/HemantKArya/Melodfy.git
+   cd Melodfy
+   ```
 
-* Developed by Hemant Kumar (`@iamhemantin`).
-* **Original Inspiration:** Melodfy was originally inspired by [ByteDance Piano Transcription](https://github.com/bytedance/piano_transcription) and [qiuqiangkong/piano_transcription_inference](https://github.com/qiuqiangkong/piano_transcription_inference), though it now uses a completely independent, custom-trained architecture and ONNX inference engine (`melodfy_v2`).
+2. **Install dependencies** (Python 3.11+)
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-**Additional Information:**
+3. **Download models** *(optional — Melodfy also auto-downloads missing weights on first use)*
+   ```bash
+   python download_models.py        # Frontend (117 KB) + INT8 model (25 MB)
+   python download_models.py --all  # Also include FP32 model (61 MB)
+   ```
 
-* Full architecture, training, and benchmark details are documented in [docs/ARCHITECTURE_AND_RESEARCH_REPORT.md](docs/ARCHITECTURE_AND_RESEARCH_REPORT.md) and [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
-* Feel free to raise any issues or suggestions on the GitHub issue tracker.
+4. **Launch or package**
+   ```bash
+   python main.py                        # Start Melodfy desktop app
+   pyinstaller --noconfirm Melodfy.spec  # Build standalone package
+   ```
 
-### **Reach Me out at:**
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2.svg?style=for-the-badge&logo=LinkedIn&logoColor=white)](https://www.linkedin.com/in/iamhemantindia/)
+## Documentation
 
-or Mail me at :- iamhemantindia@protonmail.com
+- [Architecture & Research Report](docs/ARCHITECTURE_AND_RESEARCH_REPORT.md) — Training stages, ONNX quantization, and benchmarks.
+- [Design System](DESIGN_SYSTEM.md) — UI palette, typography, and component layout tokens.
 
+## Contributing & License
+
+- Bug reports, feature requests, and pull requests are welcome via [GitHub Issues](https://github.com/HemantKArya/Melodfy/issues).
+- Licensed under the [MIT License](./LICENSE).
+
+## Credits & Contact
+
+- Developed by **Hemant Kumar** (`@iamhemantin`).
+- **Original Inspiration:** Melodfy was originally inspired by [ByteDance Piano Transcription](https://github.com/bytedance/piano_transcription) and [qiuqiangkong/piano_transcription_inference](https://github.com/qiuqiangkong/piano_transcription_inference), and now uses a completely independent, custom-trained architecture and ONNX inference engine (`melodfy_v2`).
+- Website: [melodfy.bloomeex.org](https://melodfy.bloomeex.org/)
+- More projects: [bloomeex.org](https://bloomeex.org/)
+- LinkedIn: [linkedin.com/in/iamhemantindia](https://www.linkedin.com/in/iamhemantindia/)
+- Email: `iamhemantindia@protonmail.com`
