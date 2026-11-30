@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-2.0.3}"
+VERSION="${1:-${MELODFY_VERSION:-}}"
+if [[ -z "${VERSION}" ]]; then
+  VERSION=$(python3 -c "import re; print(re.search(r'^version\s*=\s*\"([^\"]+)\"', open('pyproject.toml').read(), re.M).group(1))")
+fi
 VERSION="${VERSION#v}"
 STAGE_DIR="build/deb_stage"
 OUT_DEB="Melodfy-Linux-x64.deb"

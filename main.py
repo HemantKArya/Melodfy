@@ -416,8 +416,8 @@ class BatchWorker(QRunnable):
         total = len(self.items)
 
         try:
-            ensure_model_file(DEFAULT_FRONTEND_ONNX, log_fn=self.signals.log_message.emit)
-            ensure_model_file(self.backbone_path, log_fn=self.signals.log_message.emit)
+            frontend_path = ensure_model_file(DEFAULT_FRONTEND_ONNX, log_fn=self.signals.log_message.emit)
+            backbone_path = ensure_model_file(self.backbone_path, log_fn=self.signals.log_message.emit)
 
             cpu_cnt = os.cpu_count() or 4
             threads_per_worker = max(1, cpu_cnt // self.workers)
@@ -425,7 +425,8 @@ class BatchWorker(QRunnable):
                 MelodfyEngine(
                     device_key=self.device_key,
                     num_threads=threads_per_worker,
-                    backbone_onnx=self.backbone_path,
+                    frontend_onnx=frontend_path,
+                    backbone_onnx=backbone_path,
                 )
                 for _ in range(self.workers)
             ]

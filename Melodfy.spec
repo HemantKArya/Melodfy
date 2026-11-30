@@ -1,11 +1,22 @@
 # -*- mode: python ; coding: utf-8 -*-
 import os
+import re
 import sys
 
 is_mac = sys.platform == 'darwin'
 is_win = sys.platform == 'win32'
 is_linux = sys.platform.startswith('linux')
 app_icon = './assets/melodfy_logo_rounded.ico' if is_win else './assets/melodfy_logo_rounded.png'
+
+def _resolve_version():
+    env_ver = os.environ.get('MELODFY_VERSION', '').strip().lstrip('v')
+    if env_ver:
+        return env_ver
+    text = open('pyproject.toml', 'r', encoding='utf-8').read()
+    m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    return m.group(1) if m else '2.0.3'
+
+app_version = _resolve_version()
 
 datas = [
     ('./LICENSE', '.'),
@@ -155,7 +166,8 @@ if is_mac:
         bundle_identifier='org.bloomeex.melodfy',
         info_plist={
             'CFBundleDisplayName': 'Melodfy',
-            'CFBundleShortVersionString': '2.0.3',
+            'CFBundleShortVersionString': app_version,
+            'CFBundleVersion': app_version,
             'NSHighResolutionCapable': True,
         },
     )

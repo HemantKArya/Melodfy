@@ -3,7 +3,6 @@ name: Build Cross-Platform Melodfy Releases
 on:
   push:
     branches: [ main ]
-    tags: [ "v*" ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -12,7 +11,33 @@ permissions:
   contents: write
 
 jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      should_release: ${{ steps.ver.outputs.should_release }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version from pyproject.toml and check existing release
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(python3 -c "import re; print(re.search(r'^version\s*=\s*\"([^\"]+)\"', open('pyproject.toml').read(), re.M).group(1))")
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          SHOULD_RELEASE="false"
+          if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF}" == "refs/heads/main" ]] || [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            if ! gh release view "v${VER}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+              SHOULD_RELEASE="true"
+            fi
+          fi
+          echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=${VER}, should_release=${SHOULD_RELEASE}"
+
   build:
+    needs: meta
     strategy:
       fail-fast: false
       matrix:
@@ -25,6 +50,8 @@ jobs:
             artifact_name: Melodfy-macOS-arm64
 
     runs-on: ${{ matrix.os }}
+    env:
+      MELODFY_VERSION: ${{ needs.meta.outputs.version }}
 
     steps:
       - name: Checkout repository
@@ -34,16 +61,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
-      - name: Resolve version
-        id: ver
-        shell: bash
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=2.0.3" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Install dependencies and PyInstaller
         run: |
@@ -64,9 +81,9 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           tar -cJf Melodfy-Linux-x64.tar.xz -C dist Melodfy
-          bash packaging/linux/build_deb.sh "${{ steps.ver.outputs.version }}"
+          bash packaging/linux/build_deb.sh "${{ needs.meta.outputs.version }}"
 
-      - name: Build Windows installer (Inno Setup)
+      - name: Build Windows installer (Inno Setup) and Microsoft Store MSIX
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
@@ -79,7 +96,12 @@ jobs:
               $env:PATH = "C:\Program Files (x86)\Inno Setup 6;$env:PATH"
             }
           }
-          iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" packaging\windows\melodfy.iss
+          iscc "/DMyAppVersion=${{ needs.meta.outputs.version }}" packaging\windows\melodfy.iss
+
+          python packaging\windows\build_msix_assets.py "${{ needs.meta.outputs.version }}"
+          $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $makeappx) { throw "makeappx.exe not found in Windows Kits 10 SDK" }
+          & $makeappx pack /d build\msix_stage /p Melodfy-Windows-x64.msix /o
 
       - name: Build macOS portable (.zip) and installer (.dmg)
         if: matrix.os == 'macos-latest'
@@ -97,12 +119,14 @@ jobs:
           name: Melodfy-Windows-x64
           path: dist/Melodfy
 
-      - name: Upload Windows installer artifact
+      - name: Upload Windows installer and Store MSIX artifacts
         if: matrix.os == 'windows-latest'
         uses: actions/upload-artifact@v4
         with:
-          name: Melodfy-Windows-x64-Setup
-          path: Melodfy-Windows-x64-Setup.exe
+          name: Melodfy-Windows-x64-Installers
+          path: |
+            Melodfy-Windows-x64-Setup.exe
+            Melodfy-Windows-x64.msix
 
       - name: Upload Linux artifacts
         if: matrix.os == 'ubuntu-latest'
@@ -123,8 +147,8 @@ jobs:
             Melodfy-macOS-arm64.dmg
 
   release:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [meta, build]
+    if: needs.meta.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Download Windows portable build
@@ -147,10 +171,14 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ needs.meta.outputs.version }}
+          name: Melodfy v${{ needs.meta.outputs.version }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
             Melodfy-Windows-x64.zip
             release-assets/Melodfy-Windows-x64-Setup.exe
+            release-assets/Melodfy-Windows-x64.msix
             release-assets/Melodfy-Linux-x64.deb
             release-assets/Melodfy-Linux-x64.tar.xz
             release-assets/Melodfy-macOS-arm64.dmg

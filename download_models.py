@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -21,26 +22,54 @@ DEFAULT_FILES = [
 ALL_FILES = DEFAULT_FILES + ["melodfy_v2_fp32.onnx"]
 
 
+def user_models_dir() -> Path:
+    """Return a per-user writable directory for on-demand model downloads (MSIX/.deb safe)."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    return base / "Melodfy" / "models"
+
+
+def _is_dir_writable(directory: Path) -> bool:
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        probe = directory / ".write_test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
 def ensure_model_file(path: Path, log_fn: Callable[[str], None] | None = None) -> Path:
-    """Ensure an ONNX model exists locally (>1 KB); download from Hugging Face if missing."""
+    """Ensure an ONNX model exists locally (>1 KB); download to a writable dir if missing."""
     path = Path(path)
     if path.exists() and path.stat().st_size > 1024:
         return path
 
-    path.parent.mkdir(parents=True, exist_ok=True)
+    fallback_path = user_models_dir() / path.name
+    if fallback_path.exists() and fallback_path.stat().st_size > 1024:
+        return fallback_path
+
+    target = path if _is_dir_writable(path.parent) else fallback_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+
     url = f"{BASE_URL}/{path.name}"
     if log_fn:
         log_fn(f"Downloading {path.name} from Hugging Face...")
     else:
         print(f"Downloading {path.name} from {url} ...")
 
-    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path = target.with_suffix(target.suffix + ".tmp")
     urllib.request.urlretrieve(url, tmp_path)
-    tmp_path.replace(path)
+    tmp_path.replace(target)
 
     if log_fn:
-        log_fn(f"Downloaded {path.name} ({path.stat().st_size / 1e6:.1f} MB).")
-    return path
+        log_fn(f"Downloaded {target.name} ({target.stat().st_size / 1e6:.1f} MB).")
+    return target
 
 
 def main():
