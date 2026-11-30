@@ -2,23 +2,23 @@
 
 ## Melodfy✨: AI-Powered Piano Audio to MIDI Converter 🎶
 ![Melodfy ex b1](./assets/main4.png)
-Melodfy is an python application that utilizes the power of artificial intelligence (developed by ByteDance) to seamlessly convert audio recordings of piano playing into playable MIDI files. 
+Melodfy✨ is a cross-platform Python desktop application powered by the custom **`melodfy_v2`** (`PhaseConformerRoPE` + `OffsetRefinementHead` + `HCQTPhaseFrontend`) ONNX engine to convert piano audio recordings into expressive, editable MIDI files.
 
 **Features:**
 
-* **Effortless Conversion:** Simply upload your piano audio file and Melodfy will handle the rest, transforming it into an accurate and editable MIDI file.
-* **AI-Powered Accuracy:** Melodfy leverages advanced AI algorithms to ensure the highest level of precision in capturing notes, timing, and dynamics from your recordings.
-* **Unleash Creativity:** Breathe new life into your piano recordings by editing and manipulating them in MIDI format using your favorite digital audio workstation (DAW).
-* **Free and Open-Source:** Melodfy is released under a permissive license, allowing for free and unrestricted use, modification, and distribution for both personal and commercial purposes (with attribution).
+* **Custom `melodfy_v2` Engine (Zero PyTorch Runtime):** Runs natively via ONNX Runtime with your choice of **25 MB INT8** (`melodfy_v2_int8.onnx`) or **61 MB FP32** (`melodfy_v2_fp32.onnx`) models hosted on [Hugging Face (`hmntkmr/melodfy`)](https://huggingface.co/hmntkmr/melodfy).
+* **Parallel Batch & Cross-Platform GPU/CPU:** Drag & drop `.wav`, `.mp3`, `.flac`, `.ogg`, `.m4a`, `.aac`, or `.opus` files/folders and transcribe in parallel across available GPU (`CUDA`, `DirectML`, `CoreML`, `ROCm`, `WebGPU`) or multi-core CPU backends.
+* **Expressive MIDI & Pedal Control:** Acoustic presets, live Onset/Sustain sensitivity sliders, 50% overlap-add chunking, and optional `CC64` sustain pedal export.
+* **Free and Open-Source:** Melodfy is released under the MIT License for personal and commercial use.
 
 
 ![Daw](./assets/main3.png)
 
-### **Download Prebuilt Binaries** (No need to install FFMPEG explicitly for prebuilt executables) ![Build-state](https://github.com/HemantKArya/Melodfy/actions/workflows/main.yml/badge.svg)
+### **Download Prebuilt Binaries** ![Build-state](https://github.com/HemantKArya/Melodfy/actions/workflows/main.yml/badge.svg)
 [![for Windows](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/HemantKArya/Melodfy/releases/latest)
+[![for Linux](https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=Linux&logoColor=black)](https://github.com/HemantKArya/Melodfy/releases/latest)
+[![for macOS](https://img.shields.io/badge/macOS-000000?style=for-the-badge&logo=macOS&logoColor=white)](https://github.com/HemantKArya/Melodfy/releases/latest)
 [![image](https://img.shields.io/badge/SourceForge-FF6600.svg?style=for-the-badge&logo=SourceForge&logoColor=white)](https://sourceforge.net/projects/melodfy/)
-
-Working on ![Linux](https://img.shields.io/badge/Linux-FCC624.svg?style=for-the-badge&logo=Linux&logoColor=black) and ![Mac](https://img.shields.io/badge/macOS-000000.svg?style=for-the-badge&logo=macOS&logoColor=white) executables and will release them soon. Until then you can directly run from source code and follow 'Getting started' guide.
 ### **Getting Started:**
 
 1. **Clone the repository:**
@@ -60,16 +60,12 @@ We welcome contributions from the community! Please refer to the CONTRIBUTING.md
 
 **Credits:**
 
-* This project is developed by Hemant Kumar which is a GUI Interface for [Piano Transcription](https://github.com/bytedance/piano_transcription)..
-* Melodfy is heavely dependent on these projects -
-    
-    1. [Piano Transcription](https://github.com/bytedance/piano_transcription) by [ByteDance](https://github.com/bytedance)
-    2. [Piano Transcription Inference](https://github.com/qiuqiangkong/piano_transcription_inference) by [qiuqiangkong](https://github.com/qiuqiangkong)
-  
+* Developed by Hemant Kumar (`@iamhemantin`).
+* **Original Inspiration:** Melodfy was originally inspired by [ByteDance Piano Transcription](https://github.com/bytedance/piano_transcription) and [qiuqiangkong/piano_transcription_inference](https://github.com/qiuqiangkong/piano_transcription_inference), though it now uses a completely independent, custom-trained architecture and ONNX inference engine (`melodfy_v2`).
 
 **Additional Information:**
 
-* For more information, please refer to the documentation within the repository.(Uploading soon)
+* Full architecture, training, and benchmark details are documented in [docs/ARCHITECTURE_AND_RESEARCH_REPORT.md](docs/ARCHITECTURE_AND_RESEARCH_REPORT.md) and [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 * Feel free to raise any issues or suggestions on the GitHub issue tracker.
 
 ### **Reach Me out at:**
