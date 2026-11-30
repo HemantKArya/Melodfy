@@ -1,0 +1,328 @@
+"""Melodfy v2.0 Cross-Platform ONNX Piano-to-MIDI Engine (Zero PyTorch, 50% Overlap-Add, GPU/CPU Auto)."""
+from __future__ import annotations
+
+import math
+import os
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+import mido
+import numpy as np
+import onnxruntime as ort
+import soundfile as sf
+from scipy.signal import resample_poly
+
+SR = 24000
+HOP = 256
+FPS = SR / HOP  # 93.75 Hz
+N_KEYS = 88
+CHUNK_SAMPLES = int(8.0 * SR)  # 192,000 samples (8.0s)
+STRIDE_SAMPLES = int(4.0 * SR)  # 96,000 samples (4.0s, 50% overlap)
+CHUNK_FRAMES = CHUNK_SAMPLES // HOP + 1  # 751 frames
+STRIDE_FRAMES = STRIDE_SAMPLES // HOP  # 375 frames
+
+SUPPORTED_EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus")
+
+MODELS_DIR = Path(__file__).resolve().parent / "models"
+DEFAULT_FRONTEND_ONNX = MODELS_DIR / "melodfy_v2_frontend.onnx"
+DEFAULT_BACKBONE_ONNX = MODELS_DIR / "melodfy_v2_int8.onnx"
+
+MODEL_PROFILES = {
+    "Melodfy v2 Optimized (INT8 • 25 MB)": MODELS_DIR / "melodfy_v2_int8.onnx",
+    "Melodfy v2 Full Precision (FP32 • 61 MB)": MODELS_DIR / "melodfy_v2_fp32.onnx",
+}
+
+PRESETS = {
+    "Studio / Clean Grand": (0.72, 0.60),
+    "Phone Mic / Noisy Room": (0.65, 0.55),
+    "Virtuoso / Fast Passages": (0.68, 0.50),
+}
+
+
+@dataclass
+class TranscriptionResult:
+    input_path: str
+    output_path: str
+    audio_s: float
+    elapsed_s: float
+    rtf: float
+    n_notes: int
+    n_cc64: int
+    provider: str
+
+
+def detect_available_devices() -> list[tuple[str, str]]:
+    """Return user-friendly (label, provider_key) options available on this host."""
+    avail = set(ort.get_available_providers())
+    devices: list[tuple[str, str]] = [("Auto (Best GPU -> CPU)", "auto")]
+    provider_map = [
+        ("TensorrtExecutionProvider", "NVIDIA TensorRT GPU"),
+        ("CUDAExecutionProvider", "NVIDIA CUDA GPU"),
+        ("CoreMLExecutionProvider", "Apple CoreML (Metal / ANE)"),
+        ("DmlExecutionProvider", "DirectML GPU (Windows DX12)"),
+        ("ROCMExecutionProvider", "AMD ROCm GPU"),
+        ("WebGpuExecutionProvider", "WebGPU (Cross-Platform GPU)"),
+    ]
+    for key, label in provider_map:
+        if key in avail:
+            devices.append((label, key))
+    devices.append(("CPU (Multi-Core)", "CPUExecutionProvider"))
+    return devices
+
+
+def resolve_providers(device_key: str) -> list[str]:
+    avail = set(ort.get_available_providers())
+    if device_key == "auto":
+        order = [
+            "CUDAExecutionProvider",
+            "CoreMLExecutionProvider",
+            "DmlExecutionProvider",
+            "ROCMExecutionProvider",
+            "WebGpuExecutionProvider",
+            "CPUExecutionProvider",
+        ]
+        chosen = [p for p in order if p in avail]
+        return chosen or ["CPUExecutionProvider"]
+    if device_key in avail and device_key != "CPUExecutionProvider":
+        return [device_key, "CPUExecutionProvider"]
+    return ["CPUExecutionProvider"]
+
+
+def load_audio_mono_24k(audio_path: str | Path) -> np.ndarray:
+    """Load any supported audio file as mono float32 @ 24 kHz, track-normalized to 0.85 peak."""
+    path = str(audio_path)
+    try:
+        arr, sr = sf.read(path, dtype="float32")
+        if arr.ndim == 2:
+            arr = arr.mean(axis=1)
+    except Exception:
+        import librosa
+
+        arr, sr = librosa.load(path, sr=None, mono=True)
+        arr = arr.astype(np.float32)
+
+    if sr != SR:
+        g = math.gcd(int(sr), SR)
+        arr = resample_poly(arr, SR // g, int(sr) // g).astype(np.float32)
+
+    pk = float(np.max(np.abs(arr))) if arr.size else 0.0
+    if pk > 1e-4:
+        arr = arr / pk * 0.85
+    return arr
+
+
+def _sigmoid(x: np.ndarray) -> np.ndarray:
+    return 1.0 / (1.0 + np.exp(-np.clip(x, -30.0, 30.0)))
+
+
+def decode_notes_hysteresis(
+    onset_prob: np.ndarray,
+    offset_prob: np.ndarray,
+    frame_prob: np.ndarray,
+    vel_pred: np.ndarray,
+    onset_reg: np.ndarray,
+    offset_reg: np.ndarray,
+    audio_dur_s: float,
+    onset_th: float = 0.72,
+    frame_th: float = 0.60,
+) -> list[tuple[float, float, int, int]]:
+    """Decode (T, 88) predictions into sorted (start_s, end_s, midi_pitch, velocity) tuples."""
+    T, K = onset_prob.shape
+    exit_th = frame_th * 0.45
+    notes: list[tuple[float, float, int, int]] = []
+
+    for k in range(K):
+        p_on = onset_prob[:, k]
+        t = 0
+        while t < T:
+            if p_on[t] >= onset_th:
+                t_peak = t
+                if t + 1 < T and p_on[t + 1] > p_on[t_peak]:
+                    t_peak = t + 1
+                t_on_sec = max(0.0, (t_peak + 0.5 * float(onset_reg[t_peak, k])) / FPS)
+
+                t_end = t_peak + 1
+                while t_end < T:
+                    if t_end > t_peak + 1 and p_on[t_end] >= onset_th:
+                        break
+                    if frame_prob[t_end, k] < frame_th and offset_prob[t_end, k] > 0.35:
+                        break
+                    if frame_prob[t_end, k] < exit_th:
+                        break
+                    t_end += 1
+
+                t_clamped = min(T - 1, t_end)
+                t_off_sec = max(t_on_sec + 0.04, (t_clamped + 0.5 * float(offset_reg[t_clamped, k])) / FPS)
+                t_off_sec = min(audio_dur_s, t_off_sec)
+                if t_on_sec < audio_dur_s:
+                    midi_pitch = 21 + k
+                    midi_vel = int(np.clip(round(float(np.clip(vel_pred[t_peak, k], 0.05, 1.0)) * 127.0), 1, 127))
+                    notes.append((t_on_sec, max(t_on_sec + 0.02, t_off_sec), midi_pitch, midi_vel))
+                t = max(t + 2, t_end)
+            else:
+                t += 1
+
+    notes.sort(key=lambda n: (n[0], n[2]))
+    return notes
+
+
+def write_midi_mido(
+    out_path: str | Path,
+    notes: list[tuple[float, float, int, int]],
+    pedal_prob: np.ndarray | None = None,
+    emit_cc64: bool = True,
+) -> int:
+    """Write notes and optional CC64 sustain pedal events to a standard MIDI file via mido."""
+    tpqn = 480
+    ticks_per_sec = 960.0  # 120 BPM (500,000 us/beat)
+    events: list[tuple[int, int, mido.Message]] = []
+
+    for start_s, end_s, pitch, vel in notes:
+        t_on = max(0, int(round(start_s * ticks_per_sec)))
+        t_off = max(t_on + 1, int(round(end_s * ticks_per_sec)))
+        events.append((t_on, 1, mido.Message("note_on", note=pitch, velocity=vel, time=0)))
+        events.append((t_off, 0, mido.Message("note_off", note=pitch, velocity=0, time=0)))
+
+    n_cc64 = 0
+    if emit_cc64 and pedal_prob is not None and len(pedal_prob) > 0:
+        down = False
+        for t_idx in range(len(pedal_prob)):
+            is_down = bool(pedal_prob[t_idx, 0] >= 0.5)
+            if is_down != down:
+                t_tick = max(0, int(round((t_idx / FPS) * ticks_per_sec)))
+                events.append((t_tick, 2, mido.Message("control_change", control=64, value=127 if is_down else 0, time=0)))
+                down = is_down
+                n_cc64 += 1
+
+    events.sort(key=lambda e: (e[0], e[1]))
+
+    mid = mido.MidiFile(ticks_per_beat=tpqn)
+    track = mido.MidiTrack()
+    mid.tracks.append(track)
+    track.append(mido.MetaMessage("set_tempo", tempo=500000, time=0))
+    track.append(mido.Message("program_change", program=0, time=0))
+
+    prev_tick = 0
+    for tick, _, msg in events:
+        msg.time = max(0, tick - prev_tick)
+        prev_tick = tick
+        track.append(msg)
+
+    out_p = Path(out_path)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    mid.save(str(out_p))
+    return n_cc64
+
+
+class MelodfyEngine:
+    """Thread-safe ONNX Runtime Piano-to-MIDI engine supporting parallel batch workers."""
+
+    def __init__(
+        self,
+        device_key: str = "auto",
+        num_threads: int | None = None,
+        frontend_onnx: Path = DEFAULT_FRONTEND_ONNX,
+        backbone_onnx: Path = DEFAULT_BACKBONE_ONNX,
+    ):
+        self.providers = resolve_providers(device_key)
+        self.threads = num_threads or max(1, min(8, (os.cpu_count() or 4)))
+
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = self.threads
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+
+        self.fe_sess = ort.InferenceSession(str(frontend_onnx), sess_options=opts, providers=self.providers)
+        self.bb_sess = ort.InferenceSession(str(backbone_onnx), sess_options=opts, providers=self.providers)
+        self.active_provider = self.bb_sess.get_providers()[0]
+
+    def transcribe_file(
+        self,
+        input_path: str | Path,
+        output_path: str | Path,
+        onset_th: float = 0.72,
+        frame_th: float = 0.60,
+        emit_cc64: bool = True,
+        progress_cb: Callable[[int, int], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> TranscriptionResult:
+        t0 = time.perf_counter()
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("Cancelled by user")
+        audio = load_audio_mono_24k(input_path)
+        orig_len = len(audio)
+        audio_dur_s = orig_len / SR
+
+        if orig_len <= CHUNK_SAMPLES:
+            padded = np.pad(audio, (0, CHUNK_SAMPLES - orig_len))
+            starts = [0]
+        else:
+            n_chunks = math.ceil((orig_len - CHUNK_SAMPLES) / STRIDE_SAMPLES) + 1
+            total_samples = (n_chunks - 1) * STRIDE_SAMPLES + CHUNK_SAMPLES
+            padded = np.pad(audio, (0, total_samples - orig_len))
+            starts = [i * STRIDE_SAMPLES for i in range(n_chunks)]
+
+        total_frames = len(padded) // HOP + 1
+        acc = [
+            np.zeros((total_frames, 88), dtype=np.float32) if i < 6 else np.zeros((total_frames, 1), dtype=np.float32)
+            for i in range(7)
+        ]
+        weight_sum = np.zeros((total_frames, 1), dtype=np.float32)
+
+        win = np.maximum(np.hanning(CHUNK_FRAMES).astype(np.float32)[:, None], 1e-3)
+        total_chunks = len(starts)
+
+        for idx, s0 in enumerate(starts):
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("Cancelled by user")
+
+            chunk = padded[s0 : s0 + CHUNK_SAMPLES][None, :].astype(np.float32)
+            feat = self.fe_sess.run(None, {"audio": chunk})[0]
+            outs = self.bb_sess.run(None, {"hcqt_phase": feat})
+
+            preds = (
+                _sigmoid(outs[0][0]),
+                outs[1][0],
+                _sigmoid(outs[2][0]),
+                outs[3][0],
+                _sigmoid(outs[4][0]),
+                np.clip(outs[5][0], 0.0, 1.0),
+                _sigmoid(outs[6][0]),
+            )
+
+            f0 = s0 // HOP
+            f1 = f0 + CHUNK_FRAMES
+            w = win.copy()
+            if idx == 0:
+                w[:STRIDE_FRAMES] = 1.0
+            if idx == total_chunks - 1:
+                w[-STRIDE_FRAMES:] = 1.0
+            for k in range(7):
+                acc[k][f0:f1] += preds[k] * w
+            weight_sum[f0:f1] += w
+
+            if progress_cb is not None:
+                progress_cb(idx + 1, total_chunks)
+
+        valid_frames = min(total_frames, int(math.ceil(audio_dur_s * FPS)) + 1)
+        w_inv = 1.0 / np.maximum(weight_sum[:valid_frames], 1e-6)
+        on_p, on_r, off_p, off_r, frm_p, vel_p, ped_p = [a[:valid_frames] * w_inv for a in acc]
+
+        notes = decode_notes_hysteresis(
+            on_p, off_p, frm_p, vel_p, on_r, off_r, audio_dur_s, onset_th=onset_th, frame_th=frame_th
+        )
+        n_cc64 = write_midi_mido(output_path, notes, pedal_prob=ped_p, emit_cc64=emit_cc64)
+
+        elapsed = time.perf_counter() - t0
+        return TranscriptionResult(
+            input_path=str(input_path),
+            output_path=str(output_path),
+            audio_s=audio_dur_s,
+            elapsed_s=elapsed,
+            rtf=audio_dur_s / max(elapsed, 1e-6),
+            n_notes=len(notes),
+            n_cc64=n_cc64,
+            provider=self.active_provider,
+        )

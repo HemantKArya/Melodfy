@@ -1,5 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
 
+is_mac = sys.platform == 'darwin'
+is_win = sys.platform == 'win32'
+app_icon = './assets/melodfy_logo_rounded.ico' if is_win else './assets/melodfy_logo_rounded.png'
 
 a = Analysis(
     ['./main.py'],
@@ -10,46 +14,49 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=['torch', 'torchaudio', 'torchvision', 'matplotlib'],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
-splash = Splash(
-    './assets/melodfy_banner_cropped.png',
-    binaries=a.binaries,
-    datas=a.datas,
-    text_pos=None,
-    text_size=12,
-    minify_script=True,
-    always_on_top=False,
-)
+
+exe_args = [pyz, a.scripts]
+collect_args = [a.binaries, a.datas]
+
+if not is_mac:
+    splash = Splash(
+        './assets/melodfy_banner_cropped.png',
+        binaries=a.binaries,
+        datas=a.datas,
+        text_pos=None,
+        text_size=12,
+        minify_script=True,
+        always_on_top=False,
+    )
+    exe_args.append(splash)
+    collect_args.append(splash.binaries)
 
 exe = EXE(
-    pyz,
-    a.scripts,
-    splash,
+    *exe_args,
     [],
     exclude_binaries=True,
     name='Melodfy',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=not is_mac,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['./assets/melodfy_logo_rounded.ico'],
+    icon=[app_icon],
 )
 coll = COLLECT(
     exe,
-    a.binaries,
-    a.datas,
-    splash.binaries,
+    *collect_args,
     strip=False,
-    upx=True,
+    upx=not is_mac,
     upx_exclude=[],
     name='Melodfy',
 )

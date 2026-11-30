@@ -25,16 +25,30 @@ Working on ![Linux](https://img.shields.io/badge/Linux-FCC624.svg?style=for-the-
 
 ```bash
 git clone https://github.com/HemantKArya/Melodfy.git
+cd Melodfy
 ```
 
 2. **Install dependencies:**
 
-Refer to the `requirements.txt` file for a list of required libraries and install them using your preferred package manager (e.g., `pip install -r requirements.txt`).
-And make sure FFMPEG is already installed in your system and availible through 'PATH'. [Download from here(FFMPEG)](https://www.ffmpeg.org/download.html).
+```bash
+pip install -r requirements.txt
+```
 
-3. **Run the application:**
+3. **Download models (or let Melodfy auto-download on first export):**
 
-Instructions for running the application will depend on your chosen implementation (e.g., command-line script, GUI application). Refer to the provided documentation or code comments for specific instructions.
+```bash
+python download_models.py        # Downloads frontend (117 KB) + INT8 model (25 MB)
+python download_models.py --all  # Also downloads FP32 full-precision model (61 MB)
+```
+
+4. **Run or Package:**
+
+```bash
+python main.py                   # Launch Melodfy
+pyinstaller Melodfy.spec         # Bundle standalone executable with models/
+```
+
+For full architecture & benchmark details, see [docs/ARCHITECTURE_AND_RESEARCH_REPORT.md](docs/ARCHITECTURE_AND_RESEARCH_REPORT.md) and [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 
 **License:**
 
