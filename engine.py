@@ -13,7 +13,6 @@ import mido
 import numpy as np
 import onnxruntime as ort
 import soundfile as sf
-from scipy.signal import resample_poly
 
 SR = 24000
 HOP = 256
@@ -91,6 +90,60 @@ def resolve_providers(device_key: str) -> list[str]:
     return ["CPUExecutionProvider"]
 
 
+def _resample_poly_numpy(x: np.ndarray, up: int, down: int, beta: float = 5.0) -> np.ndarray:
+    """Pure-NumPy Kaiser-windowed polyphase FIR resampler (eliminates SciPy dependency)."""
+    if up == down:
+        return x.astype(np.float32, copy=False)
+    x = np.asarray(x, dtype=np.float32)
+    n_in = x.shape[0]
+    if n_in == 0:
+        return x
+
+    # Guard against extreme prime ratios (e.g. non-standard sample rates)
+    if max(up, down) > 2000:
+        n_out = max(1, int(round(n_in * up / down)))
+        xp = np.linspace(0.0, 1.0, n_in, dtype=np.float64)
+        xq = np.linspace(0.0, 1.0, n_out, dtype=np.float64)
+        return np.interp(xq, xp, x).astype(np.float32)
+
+    max_rate = max(up, down)
+    f_c = 1.0 / max_rate
+    half_len = 10 * max_rate
+    t = np.arange(-half_len, half_len + 1, dtype=np.float64)
+    h = up * f_c * np.sinc(f_c * t) * np.kaiser(t.size, beta)
+    h = (h / (np.sum(h) / up)).astype(np.float32)
+
+    n_out = (n_in * up + down - 1) // down
+    m = np.arange(n_out, dtype=np.int64)
+    phase = (m * down) % up
+    k_base = (m * down - phase) // up
+
+    r_min = -(half_len // up) - 1
+    r_max = (half_len // up) + 1
+    out = np.zeros(n_out, dtype=np.float32)
+    h_len = h.size
+    for r in range(r_min, r_max + 1):
+        i_h = half_len + phase + r * up
+        k = k_base - r
+        valid = (i_h >= 0) & (i_h < h_len) & (k >= 0) & (k < n_in)
+        if np.any(valid):
+            out[valid] += h[i_h[valid]] * x[k[valid]]
+    return out
+
+
+def _decode_via_pedalboard(path: str) -> tuple[np.ndarray, int]:
+    """Self-contained C++ fallback (CoreAudio on macOS, Media Foundation on Windows, JUCE codecs) for .m4a/.aac."""
+    from pedalboard.io import AudioFile
+
+    with AudioFile(path).resampled_to(SR) as f:
+        audio = f.read(f.frames)  # shape: (channels, frames), float32
+    if audio.ndim == 2:
+        arr = audio.mean(axis=0).astype(np.float32, copy=False)
+    else:
+        arr = audio.astype(np.float32, copy=False)
+    return arr, SR
+
+
 def load_audio_mono_24k(audio_path: str | Path) -> np.ndarray:
     """Load any supported audio file as mono float32 @ 24 kHz, track-normalized to 0.85 peak."""
     path = str(audio_path)
@@ -99,14 +152,11 @@ def load_audio_mono_24k(audio_path: str | Path) -> np.ndarray:
         if arr.ndim == 2:
             arr = arr.mean(axis=1)
     except Exception:
-        import librosa
-
-        arr, sr = librosa.load(path, sr=None, mono=True)
-        arr = arr.astype(np.float32)
+        arr, sr = _decode_via_pedalboard(path)
 
     if sr != SR:
         g = math.gcd(int(sr), SR)
-        arr = resample_poly(arr, SR // g, int(sr) // g).astype(np.float32)
+        arr = _resample_poly_numpy(arr, SR // g, int(sr) // g)
 
     pk = float(np.max(np.abs(arr))) if arr.size else 0.0
     if pk > 1e-4:

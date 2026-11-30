@@ -1,8 +1,7 @@
 mido>=1.3.2
 numpy>=1.24.3
-scipy>=1.11.0
 soundfile>=0.12.1
-librosa>=0.10.2
+pedalboard>=0.9.9
 onnxruntime>=1.18.0
-PySide6>=6.6.2
+PySide6-Essentials>=6.6.2
 QtAwesome>=1.3.0

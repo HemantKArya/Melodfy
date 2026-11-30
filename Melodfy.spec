@@ -1,48 +1,130 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 import sys
 
 is_mac = sys.platform == 'darwin'
 is_win = sys.platform == 'win32'
 app_icon = './assets/melodfy_logo_rounded.ico' if is_win else './assets/melodfy_logo_rounded.png'
 
+datas = [
+    ('./assets/melodfy_logo_rounded.png', './assets'),
+    ('./assets/melodfy_logo_rounded.ico', './assets'),
+]
+for model_name in ('melodfy_v2_frontend.onnx', 'melodfy_v2_int8.onnx'):
+    model_path = os.path.join('.', 'models', model_name)
+    if os.path.exists(model_path):
+        datas.append((model_path, './models'))
+
 a = Analysis(
     ['./main.py'],
     pathex=[],
     binaries=[],
-    datas=[('./assets', './assets'), ('./models', './models')],
+    datas=datas,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['torch', 'torchaudio', 'torchvision', 'matplotlib'],
+    excludes=[
+        'torch',
+        'torchaudio',
+        'torchvision',
+        'matplotlib',
+        'scipy',
+        'librosa',
+        'numba',
+        'llvmlite',
+        'sklearn',
+        'PIL',
+        'tkinter',
+        '_tkinter',
+        'unittest',
+        'pydoc',
+        'doctest',
+        'onnxruntime.transformers',
+        'onnxruntime.quantization',
+        'onnxruntime.tools',
+        'onnxruntime.datasets',
+        'onnxruntime.backend',
+        'PySide6.QtNetwork',
+        'PySide6.QtQml',
+        'PySide6.QtQuick',
+        'PySide6.QtQuickWidgets',
+        'PySide6.QtQuick3D',
+        'PySide6.QtSql',
+        'PySide6.QtTest',
+        'PySide6.QtXml',
+        'PySide6.QtOpenGL',
+        'PySide6.QtOpenGLWidgets',
+        'PySide6.QtPrintSupport',
+        'PySide6.QtDBus',
+        'PySide6.QtPdf',
+        'PySide6.QtPdfWidgets',
+        'PySide6.QtSvg',
+        'PySide6.QtSvgWidgets',
+        'PySide6.QtConcurrent',
+        'PySide6.QtStateMachine',
+        'PySide6.QtUiTools',
+        'PySide6.QtDesigner',
+        'PySide6.QtHelp',
+    ],
     noarchive=False,
 )
+
+# Prune unused Qt6 translations, plugins, and bloat libraries pulled by PySide6 hooks
+_DROP_SUBSTRINGS = (
+    'qt/translations/',
+    'qt\\translations\\',
+    'qt/qml/',
+    'qt\\qml\\',
+    'plugins/sqldrivers',
+    'plugins\\sqldrivers',
+    'plugins/qmltooling',
+    'plugins\\qmltooling',
+    'plugins/networkinformation',
+    'plugins\\networkinformation',
+    'plugins/tls',
+    'plugins\\tls',
+    'plugins/generic',
+    'plugins\\generic',
+    'plugins/printsupport',
+    'plugins\\printsupport',
+    'plugins/platforminputcontexts',
+    'plugins\\platforminputcontexts',
+    'plugins/egldeviceintegrations',
+    'plugins\\egldeviceintegrations',
+    'qt6pdf',
+    'qt6quick',
+    'qt6qml',
+    'qt6shadertools',
+    'qt6virtualkeyboard',
+    'qt6svg',
+    'qt6sql',
+    'qt6test',
+    'qt6xml',
+)
+
+def _keep_entry(entry):
+    dest = entry[0].lower().replace('\\', '/')
+    if any(s.replace('\\', '/') in dest for s in _DROP_SUBSTRINGS):
+        return False
+    if 'plugins/imageformats/' in dest and 'qico' not in dest:
+        return False
+    return True
+
+a.binaries = [b for b in a.binaries if _keep_entry(b)]
+a.datas = [d for d in a.datas if _keep_entry(d)]
+
 pyz = PYZ(a.pure)
 
-exe_args = [pyz, a.scripts]
-collect_args = [a.binaries, a.datas]
-
-if not is_mac:
-    splash = Splash(
-        './assets/melodfy_banner_cropped.png',
-        binaries=a.binaries,
-        datas=a.datas,
-        text_pos=None,
-        text_size=12,
-        minify_script=True,
-        always_on_top=False,
-    )
-    exe_args.append(splash)
-    collect_args.append(splash.binaries)
-
 exe = EXE(
-    *exe_args,
+    pyz,
+    a.scripts,
     [],
     exclude_binaries=True,
     name='Melodfy',
     debug=False,
     bootloader_ignore_signals=False,
-    strip=False,
+    strip=not is_win,
     upx=not is_mac,
     console=False,
     disable_windowed_traceback=False,
@@ -54,8 +136,9 @@ exe = EXE(
 )
 coll = COLLECT(
     exe,
-    *collect_args,
-    strip=False,
+    a.binaries,
+    a.datas,
+    strip=not is_win,
     upx=not is_mac,
     upx_exclude=[],
     name='Melodfy',

@@ -47,12 +47,6 @@ from engine import (
 APP_DIR = Path(__file__).resolve().parent
 WINDOW_LOGO_PATH = APP_DIR / "assets" / "melodfy_logo_rounded.png"
 
-try:
-    import pyi_splash
-    pyi_splash.close()
-except Exception:
-    pass
-
 
 STYLESHEET = """
 QWidget {
