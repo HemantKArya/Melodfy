@@ -20,7 +20,7 @@
 
 **Melodfy✨** is a lightweight, cross-platform desktop application powered by the custom **`melodfy_v2`** ONNX engine (`HCQTPhaseFrontend` + `PhaseConformerRoPE` + `OffsetRefinementHead`). It transcribes solo and real-world piano recordings into expressive, DAW-ready MIDI files completely on-device — with **zero PyTorch** and **no external FFmpeg** required.
 
-![Melodfy App Preview](./assets/main4.png)
+![Melodfy App Preview](./assets/melodfy-v2-1.png)
 
 ## Features
 
