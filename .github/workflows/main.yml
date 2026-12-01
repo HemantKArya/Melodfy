@@ -3,8 +3,26 @@ name: Build Cross-Platform Melodfy Releases
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".gitignore"
+      - ".pylintrc"
+      - "assets/main*.png"
+      - "assets/melodfy_banner*.png"
+      - "assets/melodfy_logo1.png"
+      - "assets/melodfy-v2-1.png"
   pull_request:
     branches: [ main ]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".gitignore"
+      - ".pylintrc"
+      - "assets/main*.png"
+      - "assets/melodfy_banner*.png"
+      - "assets/melodfy_logo1.png"
+      - "assets/melodfy-v2-1.png"
   workflow_dispatch:
 
 permissions:
