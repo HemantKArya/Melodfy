@@ -3,7 +3,7 @@
 ## 1. Design Principles
 - **Zero-Blocking Responsiveness:** Startup, recursive folder scanning (`FolderScanWorker`), ONNX session loading, and multi-file parallel transcription (`BatchWorker` + `ThreadPoolExecutor`) run off the Qt main thread with graceful cancellation and bounded log memory (`400` blocks max).
 - **Melodfy Signature Palette:** Deep navy-slate surfaces (`#171923` / `#1f2232` / `#24283b`) paired with Emerald Green (`#10b981`) for primary transcription & progress, Teal/Cyan/Royal Blue for import actions, and Crimson (`#dc2626`) for Reset / Stop.
-- **User-Centric Controls:** Model Quality selector (`melodfy_v2_int8` 25 MB vs. `melodfy_v2_fp32` 61 MB), Acoustic Presets, live Onset/Frame sensitivity sliders, CC64 sustain pedal toggle, and cross-platform GPU/CPU selector.
+- **User-Centric Controls:** Model Quality selector (`melodfy_v3_int8` 36 MB vs. `melodfy_v3_fp32` 89 MB), Acoustic Presets, live Onset/Frame sensitivity sliders, CC64 sustain pedal toggle, and cross-platform GPU/CPU selector, paired with the original `Bahnschrift SemiLight Condensed` (`28pt`, Bold, `#e7e7e7`) app title typography.
 
 ## 2. Color Tokens
 | Token | Hex | Usage |

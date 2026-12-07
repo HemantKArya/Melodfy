@@ -24,7 +24,7 @@ datas = [
     ('./assets/melodfy_logo_rounded.png', './assets'),
     ('./assets/melodfy_logo_rounded.ico', './assets'),
 ]
-for model_name in ('melodfy_v2_frontend.onnx', 'melodfy_v2_int8.onnx'):
+for model_name in ('melodfy_v3_int8.onnx',):
     model_path = os.path.join('.', 'models', model_name)
     if os.path.exists(model_path):
         datas.append((model_path, './models'))

@@ -10,8 +10,21 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QRunnable, Qt, QThreadPool, Signal, Slot
-from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QIcon, QKeySequence, QShortcut
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QPointF, QRunnable, Qt, QThreadPool, Signal, Slot
+from PySide6.QtGui import (
+    QColor,
+    QDragEnterEvent,
+    QDropEvent,
+    QFont,
+    QIcon,
+    QKeySequence,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -64,9 +77,10 @@ QFrame#card {
     border-radius: 14px;
 }
 QLabel#title {
-    font-size: 24px;
-    font-weight: 700;
-    color: #ffffff;
+    font-family: "Bahnschrift SemiLight Condensed", "DIN Condensed", "Ubuntu Condensed", "Liberation Sans Narrow", sans-serif;
+    font-size: 28pt;
+    font-weight: 600;
+    color: #e7e7e7;
 }
 QLabel#subtitle {
     font-size: 12px;
@@ -416,7 +430,11 @@ class BatchWorker(QRunnable):
         total = len(self.items)
 
         try:
-            frontend_path = ensure_model_file(DEFAULT_FRONTEND_ONNX, log_fn=self.signals.log_message.emit)
+            frontend_path = (
+                ensure_model_file(DEFAULT_FRONTEND_ONNX, log_fn=self.signals.log_message.emit)
+                if DEFAULT_FRONTEND_ONNX is not None
+                else None
+            )
             backbone_path = ensure_model_file(self.backbone_path, log_fn=self.signals.log_message.emit)
 
             cpu_cnt = os.cpu_count() or 4
@@ -487,6 +505,43 @@ class DragDropQueueView(QListView):
             self.pathsDropped.emit(paths)
 
 
+def _make_sparkle_pixmap(size: int = 34) -> QPixmap:
+    """Render a crisp, colorful outlined 3-star sparkle icon consistent across Windows/macOS/Linux."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing, True)
+
+    def _draw_star(cx: float, cy: float, r_out: float, r_in: float, c_top: str, c_bot: str):
+        path = QPainterPath()
+        pts = [
+            QPointF(cx, cy - r_out),
+            QPointF(cx + r_in, cy - r_in),
+            QPointF(cx + r_out, cy),
+            QPointF(cx + r_in, cy + r_in),
+            QPointF(cx, cy + r_out),
+            QPointF(cx - r_in, cy + r_in),
+            QPointF(cx - r_out, cy),
+            QPointF(cx - r_in, cy - r_in),
+        ]
+        path.moveTo(pts[0])
+        for pt in pts[1:]:
+            path.lineTo(pt)
+        path.closeSubpath()
+        grad = QLinearGradient(cx, cy - r_out, cx, cy + r_out)
+        grad.setColorAt(0.0, QColor(c_top))
+        grad.setColorAt(1.0, QColor(c_bot))
+        p.setBrush(grad)
+        p.setPen(QPen(QColor("#0b0d14"), max(1.4, size * 0.055), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawPath(path)
+
+    _draw_star(size * 0.42, size * 0.56, size * 0.36, size * 0.11, "#fde047", "#f59e0b")
+    _draw_star(size * 0.77, size * 0.25, size * 0.19, size * 0.06, "#7dd3fc", "#0ea5e9")
+    _draw_star(size * 0.79, size * 0.76, size * 0.15, size * 0.05, "#fed7aa", "#fb923c")
+    p.end()
+    return pm
+
+
 class MelodfyApp(QWidget):
     def __init__(self):
         super().__init__()
@@ -510,12 +565,23 @@ class MelodfyApp(QWidget):
         root.setContentsMargins(18, 16, 18, 14)
         root.setSpacing(14)
 
-        # Header (Clean Melodfy title + progress bar on the right)
+        # Header (Melodfy title + colorful sparkle + progress bar on the right)
         hdr = QHBoxLayout()
-        hdr.setSpacing(16)
-        title_lbl = QLabel("Melodfy✨")
+        hdr.setSpacing(8)
+        title_lbl = QLabel("Melodfy")
         title_lbl.setObjectName("title")
+        title_font = QFont()
+        title_font.setFamilies(["Bahnschrift SemiLight Condensed", "DIN Condensed", "Ubuntu Condensed", "Liberation Sans Narrow"])
+        title_font.setPointSize(28)
+        title_font.setBold(False)
+        title_font.setStyleStrategy(QFont.PreferDefault)
+        title_lbl.setFont(title_font)
         hdr.addWidget(title_lbl)
+
+        sparkle_lbl = QLabel()
+        sparkle_lbl.setPixmap(_make_sparkle_pixmap(34))
+        sparkle_lbl.setAlignment(Qt.AlignVCenter)
+        hdr.addWidget(sparkle_lbl)
         hdr.addStretch()
 
         self.progressBar = QProgressBar()
@@ -654,13 +720,13 @@ class MelodfyApp(QWidget):
         on_title.setObjectName("fieldLabel")
         on_hdr.addWidget(on_title)
         on_hdr.addStretch()
-        self.onsetValLbl = QLabel("0.72")
+        self.onsetValLbl = QLabel("0.35")
         on_hdr.addWidget(self.onsetValLbl)
         right_lay.addLayout(on_hdr)
 
         self.onsetSlider = QSlider(Qt.Horizontal)
-        self.onsetSlider.setRange(40, 90)
-        self.onsetSlider.setValue(72)
+        self.onsetSlider.setRange(20, 60)
+        self.onsetSlider.setValue(35)
         self.onsetSlider.valueChanged.connect(self._on_slider_changed)
         right_lay.addWidget(self.onsetSlider)
 
@@ -669,13 +735,13 @@ class MelodfyApp(QWidget):
         fr_title.setObjectName("fieldLabel")
         fr_hdr.addWidget(fr_title)
         fr_hdr.addStretch()
-        self.frameValLbl = QLabel("0.60")
+        self.frameValLbl = QLabel("0.45")
         fr_hdr.addWidget(self.frameValLbl)
         right_lay.addLayout(fr_hdr)
 
         self.frameSlider = QSlider(Qt.Horizontal)
-        self.frameSlider.setRange(30, 85)
-        self.frameSlider.setValue(60)
+        self.frameSlider.setRange(15, 65)
+        self.frameSlider.setValue(45)
         self.frameSlider.valueChanged.connect(self._on_slider_changed)
         right_lay.addWidget(self.frameSlider)
 

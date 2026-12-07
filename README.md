@@ -18,17 +18,17 @@
 
 ---
 
-**Melodfy✨** is a lightweight, cross-platform desktop application powered by the custom **`melodfy_v2`** ONNX engine (`HCQTPhaseFrontend` + `PhaseConformerRoPE` + `OffsetRefinementHead`). It transcribes solo and real-world piano recordings into expressive, DAW-ready MIDI files completely on-device — with **zero PyTorch** and **no external FFmpeg** required.
+**Melodfy✨** is a lightweight, cross-platform desktop application powered by the custom **`melodfy_v3`** ONNX engine (`MelodfyNetV3` — Log-Mel dB + Attack Delta + Per-Task Conformer-RoPE, Stage 13.8). It transcribes solo and real-world piano recordings into expressive, DAW-ready MIDI files completely on-device — with **zero PyTorch** and **no external FFmpeg** required.
 
-![Melodfy App Preview](./assets/melodfy-v2-1.png)
+![Melodfy App Preview](./assets/main_v3.png)
 
 ## Features
 
-- **Custom `melodfy_v2` ONNX Engine:** Runs natively on ONNX Runtime (`CUDA`, `DirectML`, `CoreML`, `ROCm`, `WebGPU`, or multi-core `CPU`) with 50% overlap-add chunk blending and hysteresis note decoding.
+- **Custom `melodfy_v3` ONNX Engine:** Pure-NumPy `24 kHz` Log-Mel dB frontend (`~493x` RTF) paired with ONNX Runtime (`CUDA`, `DirectML`, `CoreML`, `ROCm`, `WebGPU`, or multi-core `CPU`), 50% overlap-add chunk blending, and parabolic triangular note decoding (**95.65%** Clean / **87.84%** OOD Onset F1 on 177 MAESTRO test tracks).
 - **Self-Contained Audio Pipeline:** Decodes `.wav`, `.mp3`, `.flac`, `.ogg`, `.opus`, `.m4a`, `.aac`, and `.aiff` out of the box via `libsndfile` and `pedalboard` with pure-NumPy polyphase resampling.
 - **Parallel Batch Queue:** Drag and drop files or entire folders and transcribe multiple tracks concurrently with live progress and responsive cancellation.
 - **Expressive MIDI & Pedal Control:** Choose between acoustic presets (*Studio / Clean Grand*, *Phone Mic / Noisy Room*, *Virtuoso / Fast Passages*), fine-tune Onset & Sustain thresholds, and toggle `CC64` sustain pedal export.
-- **On-Demand Model Profiles:** Ships with the compact **25 MB INT8** model (`melodfy_v2_int8.onnx`) and lets you switch to the **61 MB FP32** model (`melodfy_v2_fp32.onnx`) with automatic download from [Hugging Face](https://huggingface.co/hmntkmr/melodfy).
+- **On-Demand Model Profiles:** Ships with the compact **36 MB INT8** model (`melodfy_v3_int8.onnx`) and lets you switch to the **89 MB FP32** model (`melodfy_v3_fp32.onnx`) with automatic download from [Hugging Face](https://huggingface.co/hmntkmr/melodfy).
 
 ![Melodfy MIDI in DAW](./assets/main3.png)
 
@@ -36,15 +36,14 @@
 
 | Model File | Precision | Size | Purpose |
 | :--- | :---: | :---: | :--- |
-| `melodfy_v2_frontend.onnx` | FP32 | 117 KB | Shared 5-harmonic HCQT + phase frontend |
-| `melodfy_v2_int8.onnx` | INT8 | 25 MB | **Default** — fast CPU/GPU inference, bundled in releases |
-| `melodfy_v2_fp32.onnx` | FP32 | 61 MB | Full-precision weights (auto-downloaded when selected) |
+| `melodfy_v3_int8.onnx` | INT8 | 36 MB | **Default** — `80.85x` CPU backbone RTF, bundled in releases |
+| `melodfy_v3_fp32.onnx` | FP32 | 89 MB | Full-precision weights (`78.19x` CPU RTF, auto-downloaded when selected) |
 
 Model weights are hosted on **[hmntkmr/melodfy](https://huggingface.co/hmntkmr/melodfy)** and are not stored in Git or Git LFS.
 
 ## Download Installers & Portable Builds
 
-Native installers and portable standalone packages (with the 25 MB INT8 engine bundled for offline use) are published on [**GitHub Releases**](https://github.com/HemantKArya/Melodfy/releases/latest) and on [melodfy.bloomeex.org](https://melodfy.bloomeex.org/):
+Native installers and portable standalone packages (with the 36 MB INT8 engine bundled for offline use) are published on [**GitHub Releases**](https://github.com/HemantKArya/Melodfy/releases/latest) and on [melodfy.bloomeex.org](https://melodfy.bloomeex.org/):
 
 | Platform | Installer | Portable |
 | :--- | :--- | :--- |
@@ -71,8 +70,8 @@ Native installers and portable standalone packages (with the 25 MB INT8 engine b
 
 3. **Download models** *(optional — Melodfy also auto-downloads missing weights on first use)*
    ```bash
-   python download_models.py        # Frontend (117 KB) + INT8 model (25 MB)
-   python download_models.py --all  # Also include FP32 model (61 MB)
+   python download_models.py        # INT8 model (36 MB)
+   python download_models.py --all  # Also include FP32 model (89 MB)
    ```
 
 4. **Launch or package**
@@ -83,7 +82,7 @@ Native installers and portable standalone packages (with the 25 MB INT8 engine b
 
 ## Documentation
 
-- [Architecture & Research Report](docs/ARCHITECTURE_AND_RESEARCH_REPORT.md) — Training stages, ONNX quantization, and benchmarks.
+- [Melodfy v3 Model Summary](docs/MODEL_V3.md) — Model variants, 177-track benchmarks, and inference overview.
 - [Design System](DESIGN_SYSTEM.md) — UI palette, typography, and component layout tokens.
 
 ## Contributing & License
@@ -95,7 +94,7 @@ Native installers and portable standalone packages (with the 25 MB INT8 engine b
 ## Credits & Contact
 
 - Developed by **Hemant Kumar** (`@iamhemantin`).
-- **Original Inspiration:** Melodfy was originally inspired by [ByteDance Piano Transcription](https://github.com/bytedance/piano_transcription) and [qiuqiangkong/piano_transcription_inference](https://github.com/qiuqiangkong/piano_transcription_inference), and now uses a completely independent, custom-trained architecture and ONNX inference engine (`melodfy_v2`).
+- **Original Inspiration:** Melodfy was originally inspired by [ByteDance Piano Transcription](https://github.com/bytedance/piano_transcription) and [qiuqiangkong/piano_transcription_inference](https://github.com/qiuqiangkong/piano_transcription_inference), and now uses a completely independent, custom-trained architecture and ONNX inference engine (`melodfy_v3`).
 - Website: [melodfy.bloomeex.org](https://melodfy.bloomeex.org/)
 - More projects: [bloomeex.org](https://bloomeex.org/)
 - LinkedIn: [linkedin.com/in/iamhemantindia](https://www.linkedin.com/in/iamhemantindia/)

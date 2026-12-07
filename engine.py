@@ -1,4 +1,4 @@
-"""Melodfy v2.0 Cross-Platform ONNX Piano-to-MIDI Engine (Zero PyTorch, 50% Overlap-Add, GPU/CPU Auto)."""
+"""Melodfy v3.0 Cross-Platform ONNX Piano-to-MIDI Engine (Zero PyTorch, Pure-NumPy Mel-dB, 50% Overlap-Add)."""
 from __future__ import annotations
 
 import math
@@ -16,6 +16,10 @@ import soundfile as sf
 
 SR = 24000
 HOP = 256
+N_FFT = 2048
+N_MELS = 229
+F_MIN = 27.5
+F_MAX = 11000.0
 FPS = SR / HOP  # 93.75 Hz
 N_KEYS = 88
 CHUNK_SAMPLES = int(8.0 * SR)  # 192,000 samples (8.0s)
@@ -26,19 +30,52 @@ STRIDE_FRAMES = STRIDE_SAMPLES // HOP  # 375 frames
 SUPPORTED_EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus")
 
 MODELS_DIR = Path(__file__).resolve().parent / "models"
-DEFAULT_FRONTEND_ONNX = MODELS_DIR / "melodfy_v2_frontend.onnx"
-DEFAULT_BACKBONE_ONNX = MODELS_DIR / "melodfy_v2_int8.onnx"
+DEFAULT_FRONTEND_ONNX: Path | None = None
+DEFAULT_BACKBONE_ONNX = MODELS_DIR / "melodfy_v3_int8.onnx"
 
 MODEL_PROFILES = {
-    "Melodfy v2 Optimized (INT8 • 25 MB)": MODELS_DIR / "melodfy_v2_int8.onnx",
-    "Melodfy v2 Full Precision (FP32 • 61 MB)": MODELS_DIR / "melodfy_v2_fp32.onnx",
+    "Melodfy v3 Optimized (INT8 • 36 MB)": MODELS_DIR / "melodfy_v3_int8.onnx",
+    "Melodfy v3 Full Precision (FP32 • 89 MB)": MODELS_DIR / "melodfy_v3_fp32.onnx",
 }
 
 PRESETS = {
-    "Studio / Clean Grand": (0.72, 0.60),
-    "Phone Mic / Noisy Room": (0.65, 0.55),
-    "Virtuoso / Fast Passages": (0.68, 0.50),
+    "Studio / Clean Grand": (0.35, 0.45),
+    "Phone Mic / Noisy Room": (0.32, 0.40),
+    "Virtuoso / Fast Passages": (0.30, 0.38),
 }
+
+
+def _build_mel_fb_htk() -> np.ndarray:
+    """Exact HTK mel filterbank matching torchaudio.transforms.MelSpectrogram(24k, n_fft=2048, n_mels=229)."""
+    def hz_to_mel(f):
+        return 2595.0 * np.log10(1.0 + f / 700.0)
+
+    def mel_to_hz(m):
+        return 700.0 * (10.0 ** (m / 2595.0) - 1.0)
+
+    all_freqs = np.linspace(0.0, SR / 2.0, N_FFT // 2 + 1, dtype=np.float64)
+    m_pts = np.linspace(hz_to_mel(F_MIN), hz_to_mel(F_MAX), N_MELS + 2, dtype=np.float64)
+    f_pts = mel_to_hz(m_pts)
+    f_diff = f_pts[1:] - f_pts[:-1]
+    slopes = f_pts[None, :] - all_freqs[:, None]
+    down_slopes = (-slopes[:, :-2]) / f_diff[:-1][None, :]
+    up_slopes = slopes[:, 2:] / f_diff[1:][None, :]
+    return np.maximum(0.0, np.minimum(down_slopes, up_slopes)).T.astype(np.float32)
+
+
+_MEL_FB_T = _build_mel_fb_htk()
+_HANN_WIN = np.hanning(N_FFT + 1)[:-1].astype(np.float32)
+
+
+def extract_mel_db_numpy(audio: np.ndarray) -> np.ndarray:
+    """Compute (1, 229, T) 10*log10 Mel spectrogram matching Stage 13.8 MelDeltaFrontend."""
+    pad = N_FFT // 2
+    x = np.pad(audio.astype(np.float32, copy=False), (pad, pad), mode="reflect")
+    frames = np.lib.stride_tricks.sliding_window_view(x, N_FFT)[::HOP]
+    spec = np.fft.rfft(frames * _HANN_WIN[None, :], axis=-1)
+    pwr = (spec.real ** 2 + spec.imag ** 2).astype(np.float32)
+    mel = _MEL_FB_T @ pwr.T
+    return (10.0 * np.log10(np.maximum(mel, 1e-10))).astype(np.float32)[None, :, :]
 
 
 @dataclass
@@ -168,50 +205,77 @@ def _sigmoid(x: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-np.clip(x, -30.0, 30.0)))
 
 
-def decode_notes_hysteresis(
-    onset_prob: np.ndarray,
-    offset_prob: np.ndarray,
+def _parabolic_shift(p: np.ndarray, t: int) -> float:
+    T = len(p)
+    if 0 < t < T - 1:
+        denom = float(2.0 * p[t] - p[t - 1] - p[t + 1])
+        if denom > 1e-6:
+            return float(np.clip(0.5 * (p[t + 1] - p[t - 1]) / denom, -0.5, 0.5))
+    return 0.0
+
+
+def decode_notes_triangular(
+    reg_onset_prob: np.ndarray,
+    reg_offset_prob: np.ndarray,
     frame_prob: np.ndarray,
     vel_pred: np.ndarray,
-    onset_reg: np.ndarray,
-    offset_reg: np.ndarray,
     audio_dur_s: float,
-    onset_th: float = 0.72,
-    frame_th: float = 0.60,
+    onset_th: float = 0.35,
+    offset_th: float = 0.15,
+    frame_th: float = 0.45,
 ) -> list[tuple[float, float, int, int]]:
-    """Decode (T, 88) predictions into sorted (start_s, end_s, midi_pitch, velocity) tuples."""
-    T, K = onset_prob.shape
-    exit_th = frame_th * 0.45
+    """Decode J=5 triangular onset/offset probabilities with parabolic sub-frame interpolation."""
+    T, K = reg_onset_prob.shape
+    exit_th = frame_th * 0.5
     notes: list[tuple[float, float, int, int]] = []
 
     for k in range(K):
-        p_on = onset_prob[:, k]
+        p_on = reg_onset_prob[:, k]
+        p_off = reg_offset_prob[:, k]
+        p_fr = frame_prob[:, k]
         t = 0
         while t < T:
-            if p_on[t] >= onset_th:
-                t_peak = t
-                if t + 1 < T and p_on[t + 1] > p_on[t_peak]:
-                    t_peak = t + 1
-                t_on_sec = max(0.0, (t_peak + 0.5 * float(onset_reg[t_peak, k])) / FPS)
+            prev_ok = (t == 0) or (p_on[t] >= p_on[t - 1])
+            next_ok = (t + 1 >= T) or (p_on[t] > p_on[t + 1])
+            if p_on[t] >= onset_th and prev_ok and next_ok:
+                t_on_sec = max(0.0, (t + _parabolic_shift(p_on, t)) / FPS)
 
-                t_end = t_peak + 1
+                t_end = t + 1
+                active = p_fr[t] >= frame_th or (t + 1 < T and p_fr[t + 1] >= frame_th)
+                reattack = False
                 while t_end < T:
-                    if t_end > t_peak + 1 and p_on[t_end] >= onset_th:
+                    re_prev = p_on[t_end] >= p_on[t_end - 1]
+                    re_next = (t_end + 1 >= T) or (p_on[t_end] > p_on[t_end + 1])
+                    if t_end > t + 2 and p_on[t_end] >= onset_th and re_prev and re_next:
+                        reattack = True
                         break
-                    if frame_prob[t_end, k] < frame_th and offset_prob[t_end, k] > 0.35:
+                    off_prev = p_off[t_end] >= p_off[t_end - 1]
+                    off_next = (t_end + 1 >= T) or (p_off[t_end] > p_off[t_end + 1])
+                    if p_off[t_end] >= offset_th and off_prev and off_next and p_fr[min(T - 1, t_end + 1)] < frame_th:
                         break
-                    if frame_prob[t_end, k] < exit_th:
+                    if p_fr[t_end] >= frame_th:
+                        active = True
+                    elif active:
+                        if p_fr[t_end] < exit_th or (p_fr[t_end] < frame_th and p_off[t_end] >= offset_th * 0.6):
+                            break
+                    elif t_end > t + 3 and p_fr[t_end] < frame_th:
                         break
                     t_end += 1
 
-                t_clamped = min(T - 1, t_end)
-                t_off_sec = max(t_on_sec + 0.04, (t_clamped + 0.5 * float(offset_reg[t_clamped, k])) / FPS)
-                t_off_sec = min(audio_dur_s, t_off_sec)
+                t_off_clamped = min(T - 1, t_end)
+                off_shift = _parabolic_shift(p_off, t_off_clamped) if p_off[t_off_clamped] >= offset_th else 0.0
+                t_off_sec = min(audio_dur_s, max(t_on_sec + 0.04, (t_off_clamped + off_shift) / FPS))
                 if t_on_sec < audio_dur_s:
                     midi_pitch = 21 + k
-                    midi_vel = int(np.clip(round(float(np.clip(vel_pred[t_peak, k], 0.05, 1.0)) * 127.0), 1, 127))
+                    midi_vel = int(np.clip(round(float(np.clip(vel_pred[t, k], 0.05, 1.0)) * 127.0), 1, 127))
                     notes.append((t_on_sec, max(t_on_sec + 0.02, t_off_sec), midi_pitch, midi_vel))
-                t = max(t + 2, t_end)
+                t = max(t + 3, min(t_end, t + 10) if t_end > t + 2 else t + 3)
+                if t_end < T and not reattack:
+                    t = max(t, t_end)
+                elif t_end < T:
+                    t = t_end
+                else:
+                    t = T
             else:
                 t += 1
 
@@ -274,7 +338,7 @@ class MelodfyEngine:
         self,
         device_key: str = "auto",
         num_threads: int | None = None,
-        frontend_onnx: Path = DEFAULT_FRONTEND_ONNX,
+        frontend_onnx: Path | None = DEFAULT_FRONTEND_ONNX,
         backbone_onnx: Path = DEFAULT_BACKBONE_ONNX,
     ):
         self.providers = resolve_providers(device_key)
@@ -284,7 +348,6 @@ class MelodfyEngine:
         opts.intra_op_num_threads = self.threads
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
-        self.fe_sess = ort.InferenceSession(str(frontend_onnx), sess_options=opts, providers=self.providers)
         self.bb_sess = ort.InferenceSession(str(backbone_onnx), sess_options=opts, providers=self.providers)
         self.active_provider = self.bb_sess.get_providers()[0]
 
@@ -292,8 +355,9 @@ class MelodfyEngine:
         self,
         input_path: str | Path,
         output_path: str | Path,
-        onset_th: float = 0.72,
-        frame_th: float = 0.60,
+        onset_th: float = 0.35,
+        frame_th: float = 0.45,
+        offset_th: float = 0.15,
         emit_cc64: bool = True,
         progress_cb: Callable[[int, int], None] | None = None,
         cancel_event: threading.Event | None = None,
@@ -316,8 +380,8 @@ class MelodfyEngine:
 
         total_frames = len(padded) // HOP + 1
         acc = [
-            np.zeros((total_frames, 88), dtype=np.float32) if i < 6 else np.zeros((total_frames, 1), dtype=np.float32)
-            for i in range(7)
+            np.zeros((total_frames, 88), dtype=np.float32) if i < 4 else np.zeros((total_frames, 1), dtype=np.float32)
+            for i in range(5)
         ]
         weight_sum = np.zeros((total_frames, 1), dtype=np.float32)
 
@@ -328,18 +392,16 @@ class MelodfyEngine:
             if cancel_event is not None and cancel_event.is_set():
                 raise RuntimeError("Cancelled by user")
 
-            chunk = padded[s0 : s0 + CHUNK_SAMPLES][None, :].astype(np.float32)
-            feat = self.fe_sess.run(None, {"audio": chunk})[0]
-            outs = self.bb_sess.run(None, {"hcqt_phase": feat})
+            chunk = padded[s0 : s0 + CHUNK_SAMPLES]
+            mel_db = extract_mel_db_numpy(chunk)
+            outs = self.bb_sess.run(None, {"mel_db": mel_db})
 
             preds = (
                 _sigmoid(outs[0][0]),
-                outs[1][0],
+                _sigmoid(outs[1][0]),
                 _sigmoid(outs[2][0]),
-                outs[3][0],
+                np.clip(outs[3][0], 0.0, 1.0),
                 _sigmoid(outs[4][0]),
-                np.clip(outs[5][0], 0.0, 1.0),
-                _sigmoid(outs[6][0]),
             )
 
             f0 = s0 // HOP
@@ -349,7 +411,7 @@ class MelodfyEngine:
                 w[:STRIDE_FRAMES] = 1.0
             if idx == total_chunks - 1:
                 w[-STRIDE_FRAMES:] = 1.0
-            for k in range(7):
+            for k in range(5):
                 acc[k][f0:f1] += preds[k] * w
             weight_sum[f0:f1] += w
 
@@ -358,10 +420,10 @@ class MelodfyEngine:
 
         valid_frames = min(total_frames, int(math.ceil(audio_dur_s * FPS)) + 1)
         w_inv = 1.0 / np.maximum(weight_sum[:valid_frames], 1e-6)
-        on_p, on_r, off_p, off_r, frm_p, vel_p, ped_p = [a[:valid_frames] * w_inv for a in acc]
+        on_p, off_p, frm_p, vel_p, ped_p = [a[:valid_frames] * w_inv for a in acc]
 
-        notes = decode_notes_hysteresis(
-            on_p, off_p, frm_p, vel_p, on_r, off_r, audio_dur_s, onset_th=onset_th, frame_th=frame_th
+        notes = decode_notes_triangular(
+            on_p, off_p, frm_p, vel_p, audio_dur_s, onset_th=onset_th, offset_th=offset_th, frame_th=frame_th
         )
         n_cc64 = write_midi_mido(output_path, notes, pedal_prob=ped_p, emit_cc64=emit_cc64)
 

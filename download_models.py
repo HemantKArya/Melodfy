@@ -16,10 +16,9 @@ BASE_URL = os.environ.get(
 ).rstrip("/")
 
 DEFAULT_FILES = [
-    "melodfy_v2_frontend.onnx",
-    "melodfy_v2_int8.onnx",
+    "melodfy_v3_int8.onnx",
 ]
-ALL_FILES = DEFAULT_FILES + ["melodfy_v2_fp32.onnx"]
+ALL_FILES = DEFAULT_FILES + ["melodfy_v3_fp32.onnx"]
 
 
 def user_models_dir() -> Path:
@@ -73,8 +72,8 @@ def ensure_model_file(path: Path, log_fn: Callable[[str], None] | None = None) -
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Download Melodfy v2 ONNX models from Hugging Face")
-    parser.add_argument("--all", action="store_true", help="Also download the 61 MB FP32 full-precision model")
+    parser = argparse.ArgumentParser(description="Download Melodfy v3 ONNX models from Hugging Face")
+    parser.add_argument("--all", action="store_true", help="Also download the 89 MB FP32 full-precision model")
     args = parser.parse_args()
 
     targets = ALL_FILES if args.all else DEFAULT_FILES
